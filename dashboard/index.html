@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Histórico de preços — Beltrame</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<style>
+  :root { --c:#003b74; }
+  body { font-family: system-ui, -apple-system, sans-serif; margin:0; color:#1a1a1a; background:#f5f7fa; }
+  header { background: var(--c); color:#fff; padding:16px 20px; }
+  header h1 { margin:0; font-size:18px; font-weight:600; }
+  .wrap { max-width: 960px; margin: 20px auto; padding: 0 16px; }
+  input[type=search] { width:100%; padding:12px 14px; font-size:16px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box; }
+  #products { list-style:none; padding:0; margin:12px 0 0; max-height:360px; overflow:auto; background:#fff; border:1px solid #e2e8f0; border-radius:8px; }
+  #products li { padding:10px 14px; cursor:pointer; border-bottom:1px solid #eef2f6; display:flex; justify-content:space-between; gap:12px; }
+  #products li:hover { background:#eef4fb; }
+  #products .nm { font-weight:500; }
+  #products .pr { color:#0a7; white-space:nowrap; }
+  .card { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:16px; margin-top:16px; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  .muted { color:#667; font-size:13px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #eef2f6; }
+  th { color:#667; font-weight:600; font-size:13px; }
+  .up { color:#d33; } .down { color:#0a7; }
+</style>
+</head>
+<body>
+<header><h1>Histórico de preços — Beltrame Supermercados</h1></header>
+<div class="wrap">
+  <input type="search" id="q" placeholder="Buscar produto (ex.: arroz, leite, café)...">
+
+  <ul id="products"></ul>
+
+  <div class="card" id="detail" style="display:none">
+    <h2 id="title"></h2>
+    <canvas id="chart" height="120"></canvas>
+    <p class="muted" id="stats"></p>
+  </div>
+
+  <div class="card">
+    <h2>Maiores variações (última coleta)</h2>
+    <div id="changes"></div>
+  </div>
+</div>
+
+<script src="data.js"></script>
+<script>
+const data = window.PRICE_DATA || [];
+let chart = null;
+const fmt = v => (v == null || v === 0 ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}));
+
+function renderList(filter){
+  const ul = document.getElementById('products');
+  ul.innerHTML = '';
+  const q = (filter || '').toLowerCase();
+  const items = data.filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 100);
+  for(const p of items){
+    const li = document.createElement('li');
+    const last = p.history[p.history.length - 1];
+    li.innerHTML = `<span class="nm">${p.name}</span><span class="pr">${fmt(last && last.p)}</span>`;
+    li.onclick = () => show(p);
+    ul.appendChild(li);
+  }
+}
+
+function show(p){
+  document.getElementById('detail').style.display = 'block';
+  document.getElementById('title').textContent = p.name;
+  const hs = p.history;
+  const labels = hs.map(h => h.t.slice(0, 16));
+  const price = hs.map(h => h.p);
+  const promo = hs.map(h => (h.pp && h.pp > 0 ? h.pp : null));
+  if(chart) chart.destroy();
+  chart = new Chart(document.getElementById('chart'), {
+    type: 'line',
+    data: { labels, datasets: [
+      { label: 'Preço', data: price, borderColor: '#003b74', tension: .25, pointRadius: 3 },
+      { label: 'Promocional', data: promo, borderColor: '#e11', tension: .25, pointRadius: 3 },
+    ]},
+    options: { plugins: { legend: { position: 'bottom' } }, scales: { y: { ticks: { callback: v => 'R$ ' + v } } } }
+  });
+  const first = hs[0], last = hs[hs.length - 1];
+  let stats = `${hs.length} coleta(s)`;
+  if(hs.length >= 2 && first.p != null && last.p != null){
+    const d = (last.p - first.p) / first.p * 100;
+    stats += ` · variação ${d >= 0 ? '+' : ''}${d.toFixed(1)}%`;
+  }
+  document.getElementById('stats').textContent = stats;
+  document.getElementById('detail').scrollIntoView({behavior:'smooth'});
+}
+
+function renderChanges(){
+  const rows = [];
+  for(const p of data){
+    const h = p.history; if(h.length < 2) continue;
+    const a = h[h.length - 2], b = h[h.length - 1];
+    if(a.p == null || b.p == null || a.p === 0) continue;
+    rows.push({name: p.name, chg: (b.p - a.p) / a.p * 100, a: a.p, b: b.p});
+  }
+  rows.sort((x, y) => Math.abs(y.chg) - Math.abs(x.chg));
+  const top = rows.slice(0, 20);
+  document.getElementById('changes').innerHTML = top.length
+    ? '<table><tr><th>Produto</th><th>Antes</th><th>Agora</th><th>Δ</th></tr>'
+      + top.map(r => `<tr><td>${r.name}</td><td>${fmt(r.a)}</td><td>${fmt(r.b)}</td><td class="${r.chg > 0 ? 'up' : 'down'}">${r.chg >= 0 ? '+' : ''}${r.chg.toFixed(1)}%</td></tr>`).join('')
+      + '</table>'
+    : '<p class="muted">Ainda não há histórico suficiente (são necessárias pelo menos 2 coletas).</p>';
+}
+
+document.getElementById('q').addEventListener('input', e => renderList(e.target.value));
+renderList('');
+renderChanges();
+</script>
+</body>
+</html>
