@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Coletor de histórico de preços do Beltrame Supermercados.
 
-Enumera o catálogo pelo sitemap.xml e busca o preço de cada produto na API
-GraphQL pública (sem login). Grava em SQLite e gera o data.js do dashboard.
+Fonte de verdade: data/history.json (versionado). Cada execução anexa o snapshot
+do dia (idempotente) e gera os arquivos estáticos do dashboard:
+  - dashboard/index.json            (lista p/ busca + variação)
+  - dashboard/products/<id>.json    (histórico por produto)
 
 Uso:
-    python collect.py --limit 20       # teste (20 produtos)
-    python collect.py                  # catálogo completo (~14.900 produtos)
+    python3 collect.py --limit 20    # teste
+    python3 collect.py               # catálogo completo (~14.900 produtos)
 """
 
 import argparse
@@ -14,7 +16,6 @@ import concurrent.futures as cf
 import json
 import os
 import re
-import sqlite3
 import time
 import urllib.request
 
@@ -37,19 +38,20 @@ query Price($storeId: ID!, $productId: ID!) {
 """
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(HERE, "data")
-DB_PATH = os.path.join(DATA_DIR, "prices.db")
+HISTORY_PATH = os.path.join(HERE, "data", "history.json")
 DASHBOARD_DIR = os.path.join(HERE, "dashboard")
+INDEX_PATH = os.path.join(DASHBOARD_DIR, "index.json")
+PRODUCTS_DIR = os.path.join(DASHBOARD_DIR, "products")
 
 
 def fetch_sitemap():
     req = urllib.request.Request(f"{BASE}/sitemap.xml", headers={"User-Agent": UA})
     with urllib.request.urlopen(req, timeout=60) as r:
         xml = r.read().decode("utf-8", "ignore")
-    out = []
-    for m in re.finditer(r"/produtos/(\d+)/([^<\s]+)", xml):
-        out.append({"id": m.group(1), "slug": m.group(2)})
-    return out
+    return [
+        {"id": m.group(1), "slug": m.group(2)}
+        for m in re.finditer(r"/produtos/(\d+)/([^<\s]+)", xml)
+    ]
 
 
 def fetch_price(product_id):
@@ -74,9 +76,7 @@ def fetch_price(product_id):
                 return None
             pr = p.get("pricing") or {}
             return {
-                "id": p["id"],
-                "name": p["name"],
-                "slug": p.get("slug"),
+                "id": p["id"], "name": p["name"], "slug": p.get("slug"),
                 "price": pr.get("price"),
                 "promotional_price": pr.get("promotionalPrice"),
                 "promotion": 1 if pr.get("promotion") else 0,
@@ -87,83 +87,105 @@ def fetch_price(product_id):
     return None
 
 
-def init_db():
-    os.makedirs(DATA_DIR, exist_ok=True)
-    con = sqlite3.connect(DB_PATH)
-    con.execute("""
-        CREATE TABLE IF NOT EXISTS products (
-            id TEXT PRIMARY KEY, slug TEXT, name TEXT
-        )""")
-    con.execute("""
-        CREATE TABLE IF NOT EXISTS prices (
-            product_id TEXT, price REAL, promotional_price REAL, promotion INTEGER,
-            collected_at TEXT,
-            PRIMARY KEY (product_id, collected_at)
-        )""")
-    con.commit()
-    return con
+def load_history():
+    if os.path.exists(HISTORY_PATH):
+        with open(HISTORY_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
 
 
-def generate_dashboard(con):
-    rows = con.execute("""
-        SELECT p.id, p.slug, p.name, pr.price, pr.promotional_price, pr.promotion, pr.collected_at
-        FROM products p JOIN prices pr ON pr.product_id = p.id
-        ORDER BY p.name, pr.collected_at
-    """).fetchall()
-    by_product = {}
-    for pid, slug, name, price, promo_price, promotion, ts in rows:
-        by_product.setdefault(pid, {"id": pid, "slug": slug, "name": name, "history": []})
-        by_product[pid]["history"].append(
-            {"t": ts, "p": price, "pp": promo_price, "promo": promotion}
-        )
-    data = list(by_product.values())
-    js = "window.PRICE_DATA = " + json.dumps(data, ensure_ascii=False) + ";\n"
+def save_history(history):
+    os.makedirs(os.path.dirname(HISTORY_PATH), exist_ok=True)
+    with open(HISTORY_PATH, "w", encoding="utf-8") as f:
+        json.dump(history, f, ensure_ascii=False, separators=(",", ":"))
+
+
+def generate_dashboard(history):
+    index = []
+    for pid, entry in history.items():
+        h = entry["history"]
+        if not h:
+            continue
+        last = h[-1]
+        prev = h[-2] if len(h) >= 2 else None
+        change = None
+        if prev and prev.get("p") not in (None, 0) and last.get("p") is not None:
+            change = round((last["p"] - prev["p"]) / prev["p"] * 100, 2)
+        index.append({
+            "id": pid, "name": entry["name"], "slug": entry["slug"],
+            "price": last.get("p"), "change": change,
+        })
+    index.sort(key=lambda x: x["name"].lower())
+
     os.makedirs(DASHBOARD_DIR, exist_ok=True)
-    with open(os.path.join(DASHBOARD_DIR, "data.js"), "w", encoding="utf-8") as f:
-        f.write(js)
-    print(f"data.js gerado com {len(data)} produtos.")
+    with open(INDEX_PATH, "w", encoding="utf-8") as f:
+        json.dump({
+            "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "count": len(index),
+            "products": index,
+        }, f, ensure_ascii=False, separators=(",", ":"))
+
+    os.makedirs(PRODUCTS_DIR, exist_ok=True)
+    for pid, entry in history.items():
+        with open(os.path.join(PRODUCTS_DIR, f"{pid}.json"), "w", encoding="utf-8") as f:
+            json.dump(entry, f, ensure_ascii=False, separators=(",", ":"))
+    valid = {pid + ".json" for pid in history}
+    for fn in os.listdir(PRODUCTS_DIR):
+        if fn not in valid:
+            os.remove(os.path.join(PRODUCTS_DIR, fn))
 
 
-def collect(limit=None, workers=15):
+def trim_history(history, max_days):
+    if not max_days:
+        return history
+    for entry in history.values():
+        if len(entry["history"]) > max_days:
+            entry["history"] = entry["history"][-max_days:]
+    return history
+
+
+def collect(limit=None, workers=15, max_days=365):
     products = fetch_sitemap()
     if limit:
         products = products[:limit]
-    con = init_db()
-    collected_at = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
-    print(f"Coletando {len(products)} produtos (workers={workers})...")
+    history = load_history()
+    stamp = time.strftime("%Y-%m-%d", time.gmtime())
 
+    print(f"Coletando {len(products)} produtos (workers={workers})...")
     ok = fail = 0
 
     def work(p):
-        return p["id"], fetch_price(p["id"])
+        return fetch_price(p["id"])
 
     with cf.ThreadPoolExecutor(max_workers=workers) as ex:
-        for pid, r in ex.map(work, products):
+        for r in ex.map(work, products):
             if r:
-                con.execute(
-                    "INSERT OR REPLACE INTO products(id,slug,name) VALUES(?,?,?)",
-                    (r["id"], r["slug"], r["name"]),
+                entry = history.setdefault(
+                    r["id"], {"id": r["id"], "slug": r["slug"], "name": r["name"], "history": []}
                 )
-                con.execute(
-                    "INSERT OR IGNORE INTO prices(product_id,price,promotional_price,promotion,collected_at) "
-                    "VALUES(?,?,?,?,?)",
-                    (r["id"], r["price"], r["promotional_price"], r["promotion"], collected_at),
-                )
+                entry["name"] = r["name"]
+                entry["slug"] = r["slug"]
+                entry["history"] = [h for h in entry["history"] if h["t"] != stamp]
+                entry["history"].append({
+                    "t": stamp, "p": r["price"],
+                    "pp": r["promotional_price"], "promo": r["promotion"],
+                })
                 ok += 1
             else:
                 fail += 1
             if (ok + fail) % 500 == 0:
                 print(f"  ... {ok + fail}/{len(products)} (ok={ok}, fail={fail})")
 
-    con.commit()
-    print(f"Concluído. ok={ok} fail={fail}")
-    generate_dashboard(con)
-    con.close()
+    trim_history(history, max_days)
+    save_history(history)
+    generate_dashboard(history)
+    print(f"Concluído. ok={ok} fail={fail} | {len(history)} produtos no histórico | max_days={max_days}")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--limit", type=int, default=None, help="Limita a N produtos (para teste)")
-    ap.add_argument("--workers", type=int, default=15, help="Número de workers paralelos")
+    ap.add_argument("--limit", type=int, default=None, help="Limita a N produtos (teste)")
+    ap.add_argument("--workers", type=int, default=15)
+    ap.add_argument("--max-days", type=int, default=365, help="Janela de histórico em dias")
     a = ap.parse_args()
-    collect(a.limit, a.workers)
+    collect(a.limit, a.workers, a.max_days)

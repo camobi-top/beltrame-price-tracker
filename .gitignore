@@ -1,4 +1,5 @@
-data/
-dashboard/data.js
 __pycache__/
 *.pyc
+collect.log
+dashboard/index.json
+dashboard/products/
