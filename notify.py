@@ -15,7 +15,7 @@ import urllib.request
 
 import collect
 
-SITE = "https://camobi-top.github.io/beltrame-price-tracker/"
+CONTACT = "https://camobi-top.github.io"     # py-vapid só aceita o domínio, sem caminho
 MIN_DROP = 0.03     # quedas menores que 3% não geram aviso
 MAX_LINES = 4
 SMALL = set("de da do das dos e em com sem para por a o ao no na kg".split())
@@ -76,7 +76,7 @@ def send(sub, payload):
     try:
         webpush({"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
                 json.dumps(payload, ensure_ascii=False), vapid_private_key=os.environ["VAPID_PRIVATE_KEY"],
-                vapid_claims={"sub": SITE}, ttl=86400, timeout=20)
+                vapid_claims={"sub": CONTACT}, ttl=86400, timeout=20)
         return "ok"
     except WebPushException as e:
         status = getattr(e.response, "status_code", None)
@@ -107,8 +107,9 @@ def main():
     if not day:
         return
     total = {"ok": 0, "gone": 0, "error": 0, "sem queda": 0}
+    failed = set()      # continuam pendentes: a próxima execução do dia tenta de novo
     while True:
-        batch = api("/pending?day=" + day)
+        batch = [s for s in api("/pending?day=" + day) if s["endpoint"] not in failed]
         if not batch:
             break
         done, gone = [], []
@@ -116,9 +117,14 @@ def main():
             items = [drops[i] for i in sub["ids"] if i in drops]
             result = send(sub, message(items)) if items else "sem queda"
             total[result] += 1
-            (gone if result == "gone" else done).append(sub["endpoint"])
+            if result == "error":
+                failed.add(sub["endpoint"])
+            else:
+                (gone if result == "gone" else done).append(sub["endpoint"])
         api("/done", {"day": day, "done": done, "gone": gone})
     print(f"Coleta de {day}: {len(drops)} quedas | envios: {total}")
+    if total["error"] and not total["ok"]:
+        sys.exit("Nenhum aviso foi entregue.")
 
 
 if __name__ == "__main__":

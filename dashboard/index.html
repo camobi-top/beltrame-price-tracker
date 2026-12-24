@@ -50,8 +50,10 @@
   .badge.gone { background:none; border:1px solid var(--line); color:var(--muted); }
   .empty { grid-column:1/-1; text-align:center; padding:40px 16px; color:var(--muted); }
   .btn { padding:9px 16px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--accent); font-weight:600; font-size:14px; text-decoration:none; display:inline-block; }
-  #alerts { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; background:var(--soft); border-radius:10px; padding:12px 14px; margin-bottom:12px; font-size:14px; }
+  #alerts { position:relative; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; background:var(--soft); border-radius:10px; padding:12px 14px; margin-bottom:12px; font-size:14px; }
   #alerts span { flex:1 1 260px; }
+  #alerts:has(#alertsHide:not([hidden])) { padding-right:52px; }
+  #alertsHide { position:absolute; top:8px; right:8px; width:36px; height:36px; border:0; background:none; font-size:20px; line-height:1; color:var(--muted); }
   .note { font-size:13px; color:var(--muted); margin:10px 0 0; }
   #more { display:block; margin:20px auto; } [hidden] { display:none !important; }
   dialog { width:min(680px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; border:1px solid var(--line); border-radius:12px; padding:20px; background:var(--surface); color:var(--ink); }
@@ -95,7 +97,7 @@
       <option value="name">Nome (A–Z)</option>
     </select></label>
   </div>
-  <div id="alerts" hidden><span id="alertsText" role="status"></span><button class="btn" id="alertsBtn"></button></div>
+  <div id="alerts" hidden><span id="alertsText" role="status"></span><button class="btn" id="alertsBtn"></button><button id="alertsHide" aria-label="Dispensar aviso">×</button></div>
   <div id="list"></div>
   <button class="btn" id="more" hidden>Carregar mais</button>
 </main>
@@ -204,7 +206,8 @@ function setFav(id, on) {
 }
 
 // Notificações: a inscrição do navegador vai para o servidor junto com os favoritos.
-const PUSH = {api: '', vapid: '', on: false, busy: false, error: ''};
+const PUSH = {api: '', vapid: '', on: false, busy: false, error: '', justOn: false, hidden: false};
+try { PUSH.hidden = localStorage.getItem('avisoDispensado') === '1'; } catch {}
 const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 async function pushApi(method, body) {
@@ -225,7 +228,7 @@ async function enablePush() {
     const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({
       userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0))});
     await syncPush(sub);
-    PUSH.on = true;
+    PUSH.on = PUSH.justOn = true;
   } catch (e) {
     PUSH.error = e.message === 'denied' ? 'As notificações estão bloqueadas. Libere nas configurações do navegador para este site.'
       : 'Não foi possível ativar os avisos. Tente de novo.';
@@ -241,10 +244,15 @@ async function disablePush() {
 const pushHelp = () => isIOS ? 'No iPhone, os avisos só funcionam pelo ícone na Tela de Início: toque em Compartilhar, depois em "Adicionar à Tela de Início", e marque os favoritos por lá.'
   : 'Este navegador não aceita notificações.';
 function drawAlerts() {
-  $('alerts').hidden = !PUSH.api || tab !== 'fav';
-  $('alertsText').textContent = !pushSupported ? pushHelp() : PUSH.error || (PUSH.on ? 'Avisos ativados: você será notificado quando um favorito baixar.'
-    : 'Receba uma notificação quando um favorito baixar de preço, no máximo uma por dia.');
-  $('alertsBtn').hidden = !pushSupported;
+  // Fora da aba Favoritos, a faixa só convida quem ainda não ativou (e pode ser dispensada).
+  const fav = tab === 'fav', invite = !PUSH.hidden && (PUSH.on ? PUSH.justOn || !FAV.size : pushSupported || isIOS);
+  $('alerts').hidden = !PUSH.api || !(fav || invite);
+  $('alertsText').textContent = !pushSupported ? (fav ? '' : 'Quer saber quando um produto baixar? ') + pushHelp() : PUSH.error
+    || (PUSH.on ? (FAV.size ? 'Avisos ativados: você será notificado quando um favorito baixar.' : 'Avisos ativados. Agora toque na estrela dos produtos que quer acompanhar.')
+    : fav ? 'Receba uma notificação quando um favorito baixar de preço, no máximo uma por dia.'
+    : 'Novo: marque produtos com a estrela e receba uma notificação quando o preço baixar.');
+  $('alertsHide').hidden = fav;
+  $('alertsBtn').hidden = !pushSupported || (PUSH.on && !fav);
   $('alertsBtn').disabled = PUSH.busy;
   $('alertsBtn').textContent = PUSH.on ? 'Desativar' : 'Ativar avisos';
   const b = $('watch'); if (!b || !current) return;
@@ -267,6 +275,11 @@ async function startPush() {
     drawAlerts();
   }
 }
+$('alertsHide').onclick = () => {
+  PUSH.hidden = true;
+  try { localStorage.setItem('avisoDispensado', '1'); } catch {}
+  drawAlerts();
+};
 $('alertsBtn').onclick = () => PUSH.on ? disablePush() : enablePush();
 
 const paid = h => h.promo && h.pp ? h.pp : h.p;
