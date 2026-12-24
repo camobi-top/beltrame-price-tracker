@@ -44,14 +44,25 @@ INDEX_PATH = os.path.join(DASHBOARD_DIR, "index.json")
 PRODUCTS_DIR = os.path.join(DASHBOARD_DIR, "products")
 
 
-def fetch_sitemap():
+def fetch_sitemap(delays=(15, 30, 60)):
+    """Baixa o sitemap; em caso de erro, espera e tenta de novo (uma vez por delay)."""
     req = urllib.request.Request(f"{BASE}/sitemap.xml", headers={"User-Agent": UA})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        xml = r.read().decode("utf-8", "ignore")
-    return [
-        {"id": m.group(1), "slug": m.group(2)}
-        for m in re.finditer(r"/produtos/(\d+)/([^<\s]+)", xml)
-    ]
+    for attempt in range(len(delays) + 1):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                xml = r.read().decode("utf-8", "ignore")
+            products = [
+                {"id": m.group(1), "slug": m.group(2)}
+                for m in re.finditer(r"/produtos/(\d+)/([^<\s]+)", xml)
+            ]
+            if not products:
+                raise ValueError("sitemap sem produtos")
+            return products
+        except (OSError, ValueError) as e:
+            if attempt == len(delays):
+                raise
+            print(f"Sitemap falhou ({e}); nova tentativa em {delays[attempt]}s", flush=True)
+            time.sleep(delays[attempt])
 
 
 def fetch_price(product_id):
@@ -135,6 +146,18 @@ def generate_dashboard(history):
             os.remove(os.path.join(PRODUCTS_DIR, fn))
 
 
+def already_collected(history, stamp):
+    """True se o dia já tem uma coleta completa (>= 80% do dia anterior coletado)."""
+    counts = {}
+    for entry in history.values():
+        for h in entry["history"]:
+            counts[h["t"]] = counts.get(h["t"], 0) + 1
+    today = counts.get(stamp, 0)
+    previous = [t for t in counts if t < stamp]
+    baseline = counts[max(previous)] if previous else 0
+    return today > 0 and today >= 0.8 * baseline
+
+
 def trim_history(history, max_days):
     if not max_days:
         return history
@@ -144,12 +167,17 @@ def trim_history(history, max_days):
     return history
 
 
-def collect(limit=None, workers=15, max_days=365):
+def collect(limit=None, workers=15, max_days=365, skip_if_collected=False):
+    history = load_history()
+    stamp = time.strftime("%Y-%m-%d", time.gmtime())
+    if skip_if_collected and already_collected(history, stamp):
+        print(f"{stamp} já coletado; só regenerando o dashboard.")
+        generate_dashboard(history)
+        return
+
     products = fetch_sitemap()
     if limit:
         products = products[:limit]
-    history = load_history()
-    stamp = time.strftime("%Y-%m-%d", time.gmtime())
 
     print(f"Coletando {len(products)} produtos (workers={workers})...")
     ok = fail = 0
@@ -187,5 +215,7 @@ if __name__ == "__main__":
     ap.add_argument("--limit", type=int, default=None, help="Limita a N produtos (teste)")
     ap.add_argument("--workers", type=int, default=15)
     ap.add_argument("--max-days", type=int, default=365, help="Janela de histórico em dias")
+    ap.add_argument("--skip-if-collected", action="store_true",
+                    help="Não coleta se o dia já está no histórico; só regenera o dashboard")
     a = ap.parse_args()
-    collect(a.limit, a.workers, a.max_days)
+    collect(a.limit, a.workers, a.max_days, a.skip_if_collected)

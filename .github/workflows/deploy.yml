@@ -2,7 +2,9 @@ name: collect-and-deploy
 
 on:
   schedule:
-    - cron: '0 7 * * *'   # 07:00 UTC = 04:00 BRT
+    # Três chances por dia (04:17, 09:17 e 14:17 BRT): o GitHub atrasa os agendamentos
+    # e o sitemap às vezes responde 403. Se o dia já foi coletado, só republica o site.
+    - cron: '17 7,12,17 * * *'
   workflow_dispatch:
 
 permissions:
@@ -12,18 +14,20 @@ permissions:
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main   # pega o histórico mais recente mesmo se a execução ficou na fila
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Coletar preços
-        run: python collect.py
+        run: python collect.py ${{ github.event_name == 'schedule' && '--skip-if-collected' || '' }}
       - name: Commit do histórico
         run: |
           git config user.name "github-actions[bot]"
@@ -35,4 +39,18 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dashboard
-      - uses: actions/deploy-pages@v4
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy
+        id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - name: Esperar antes de tentar de novo
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - name: Deploy (2ª tentativa)
+        if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4

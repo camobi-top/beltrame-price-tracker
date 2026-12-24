@@ -7,7 +7,8 @@ com dashboard web estático, publicado via **GitHub Pages**.
 
 ## Como funciona
 
-- Um **GitHub Actions** roda `collect.py` diariamente (04:00 BRT) e também sob demanda.
+- Um **GitHub Actions** roda `collect.py` diariamente (04:17 BRT, com novas chances às
+  09:17 e 14:17 se o dia ainda não foi coletado) e também sob demanda.
 - O coletor lê o `sitemap.xml` (~14.900 produtos), busca o preço de cada um na
   API GraphQL pública (sem login) e atualiza `data/history.json`.
 - Gera os arquivos estáticos do dashboard (`index.json` + `products/<id>.json`)
