@@ -3,117 +3,295 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Histórico de preços — Beltrame</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<title>Preços do Beltrame — promoções e histórico</title>
 <style>
-  :root { --c:#003b74; }
-  body { font-family: system-ui, -apple-system, sans-serif; margin:0; color:#1a1a1a; background:#f5f7fa; }
-  header { background: var(--c); color:#fff; padding:16px 20px; }
-  header h1 { margin:0; font-size:18px; font-weight:600; }
-  header .sub { font-size:12px; opacity:.8; margin-top:4px; }
-  .wrap { max-width: 960px; margin: 20px auto; padding: 0 16px; }
-  input[type=search] { width:100%; padding:12px 14px; font-size:16px; border:1px solid #ccc; border-radius:8px; box-sizing:border-box; }
-  #products { list-style:none; padding:0; margin:12px 0 0; max-height:360px; overflow:auto; background:#fff; border:1px solid #e2e8f0; border-radius:8px; }
-  #products li { padding:10px 14px; cursor:pointer; border-bottom:1px solid #eef2f6; display:flex; justify-content:space-between; gap:12px; }
-  #products li:hover { background:#eef4fb; }
-  #products .nm { font-weight:500; }
-  #products .pr { color:#0a7; white-space:nowrap; }
-  .card { background:#fff; border:1px solid #e2e8f0; border-radius:10px; padding:16px; margin-top:16px; }
-  h2 { font-size:15px; margin:0 0 12px; }
-  .muted { color:#667; font-size:13px; }
-  table { width:100%; border-collapse:collapse; font-size:14px; }
-  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #eef2f6; }
-  th { color:#667; font-weight:600; font-size:13px; }
-  .up { color:#d33; } .down { color:#0a7; }
+  :root { color-scheme: light dark;
+    --brand:#003b74; --bg:#f4f6f9; --surface:#fff; --ink:#18202b; --muted:#5b6675; --line:#dde3eb;
+    --accent:#0a5cad; --soft:#e8f0fa; --down:#0b7446; --down-bg:#e2f4eb; --up:#b3261e; --up-bg:#fbe9e7; --star:#b87900; }
+  @media (prefers-color-scheme: dark) { :root {
+    --brand:#0b2744; --bg:#11161d; --surface:#1a212b; --ink:#e8edf3; --muted:#a0acba; --line:#2e3846;
+    --accent:#74b0f2; --soft:#22344a; --down:#62d19c; --down-bg:#17382a; --up:#ff9d94; --up-bg:#452320; --star:#f0b840; } }
+  * { box-sizing:border-box; }
+  body { font-family:system-ui,-apple-system,sans-serif; margin:0; color:var(--ink); background:var(--bg); line-height:1.4; }
+  button, select, input { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  header { background:var(--brand); color:#fff; padding:16px; }
+  header > div { max-width:1048px; margin:0 auto; }
+  main { max-width:1080px; margin:0 auto; }
+  h1 { margin:0; font-size:20px; }
+  #meta { font-size:13px; opacity:.85; margin-top:2px; }
+  main { padding:16px; }
+  #q { width:100%; padding:12px 14px; font-size:16px; border:1px solid var(--line); border-radius:8px; background:var(--surface); }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0; }
+  .tabs button { flex:none; padding:7px 14px; border:1px solid var(--line); border-radius:99px; background:var(--surface); }
+  .tabs button[aria-pressed=true] { background:var(--accent); border-color:var(--accent); color:var(--surface); font-weight:600; }
+  .tabs span { font-size:13px; margin-left:4px; font-variant-numeric:tabular-nums; }
+  .bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-bottom:12px; font-size:14px; color:var(--muted); }
+  #summary { flex:1 1 220px; }
+  select { padding:6px 8px; border:1px solid var(--line); border-radius:6px; background:var(--surface); color:var(--ink); }
+  #list { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:12px; }
+  .item { position:relative; display:flex; flex-direction:column; gap:8px; background:var(--surface); border:1px solid var(--line); border-radius:10px; padding:14px; }
+  .item:hover { border-color:var(--accent); }
+  .open { flex:1; display:flex; align-items:flex-start; text-align:left; border:0; background:none; padding:0 32px 0 0; font-size:15px; font-weight:500; line-height:1.35; }
+  .open::after { content:""; position:absolute; inset:0; border-radius:10px; }
+  .star { position:absolute; z-index:1; top:6px; right:6px; width:36px; height:36px; border:0; background:none; font-size:20px; line-height:1; color:var(--muted); }
+  .star[aria-pressed=true] { color:var(--star); }
+  .price { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; }
+  .price b { font-size:21px; font-variant-numeric:tabular-nums; }
+  .old { font-size:14px; color:var(--muted); }
+  .badges { display:flex; flex-wrap:wrap; gap:6px; }
+  .badge { font-size:12px; font-weight:600; padding:2px 8px; border-radius:5px; background:var(--soft); color:var(--accent); }
+  .badge.down { background:var(--down-bg); color:var(--down); } .badge.up { background:var(--up-bg); color:var(--up); }
+  .badge.gone { background:none; border:1px solid var(--line); color:var(--muted); }
+  .empty { grid-column:1/-1; text-align:center; padding:40px 16px; color:var(--muted); }
+  .btn { padding:9px 16px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--accent); font-weight:600; font-size:14px; text-decoration:none; display:inline-block; }
+  #more { display:block; margin:20px auto; } [hidden] { display:none !important; }
+  dialog { width:min(680px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; border:1px solid var(--line); border-radius:12px; padding:20px; background:var(--surface); color:var(--ink); }
+  dialog::backdrop { background:rgb(0 0 0 / .5); }
+  .top { display:flex; justify-content:space-between; align-items:start; gap:12px; }
+  .top h2 { margin:0; font-size:18px; line-height:1.3; }
+  #close { flex:none; width:36px; height:36px; border:0; border-radius:8px; background:var(--bg); font-size:20px; line-height:1; }
+  dialog .price { margin:10px 0 8px; } dialog .price b { font-size:28px; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:16px 0; }
+  .stats div { border-top:1px solid var(--line); padding-top:8px; }
+  .stats dt { font-size:13px; color:var(--muted); } .stats dd { margin:0; font-weight:600; font-variant-numeric:tabular-nums; }
+  .stats small { display:block; font-weight:400; color:var(--muted); }
+  #chart { position:relative; } #chart svg { display:block; width:100%; touch-action:pan-y; }
+  #chart text { fill:var(--muted); font-size:12px; }
+  #tip { position:absolute; top:0; pointer-events:none; background:var(--ink); color:var(--surface); border-radius:6px; padding:6px 9px; font-size:13px; white-space:nowrap; }
+  .legend { display:flex; gap:16px; font-size:13px; color:var(--muted); margin-bottom:4px; }
+  .legend i { display:inline-block; width:18px; border-top:2px solid var(--accent); vertical-align:middle; margin-right:6px; }
+  .legend i.full { border-top:2px dashed var(--muted); }
+  details { margin:14px 0; font-size:14px; } summary { cursor:pointer; color:var(--accent); }
+  table { width:100%; border-collapse:collapse; margin-top:8px; font-variant-numeric:tabular-nums; }
+  th, td { text-align:right; padding:6px 8px; border-bottom:1px solid var(--line); } th:first-child, td:first-child { text-align:left; }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>Histórico de preços — Beltrame Supermercados</h1>
-  <div class="sub" id="meta"></div>
-</header>
-<div class="wrap">
-  <input type="search" id="q" placeholder="Buscar produto (ex.: arroz, leite, café)...">
-  <ul id="products"></ul>
-
-  <div class="card" id="detail" style="display:none">
-    <h2 id="title"></h2>
-    <canvas id="chart" height="120"></canvas>
-    <p class="muted" id="stats"></p>
+<header><div>
+  <h1>Preços do Beltrame</h1>
+  <div id="meta">Carregando…</div>
+</div></header>
+<main>
+  <input type="search" id="q" aria-label="Buscar produto" placeholder="Buscar produto (ex.: leite integral)" autocomplete="off">
+  <div class="tabs" id="tabs" role="group" aria-label="Filtrar produtos"></div>
+  <div class="bar">
+    <span id="summary" aria-live="polite"></span>
+    <label id="goneBox" hidden><input type="checkbox" id="gone"> Incluir fora do catálogo</label>
+    <label>Ordenar: <select id="sort">
+      <option value="">Recomendado</option>
+      <option value="asc">Menor preço</option>
+      <option value="desc">Maior preço</option>
+      <option value="name">Nome (A–Z)</option>
+    </select></label>
   </div>
+  <div id="list"></div>
+  <button class="btn" id="more" hidden>Carregar mais</button>
+</main>
 
-  <div class="card">
-    <h2>Maiores variações (última coleta)</h2>
-    <div id="changes"></div>
-  </div>
-</div>
+<dialog id="detail" aria-labelledby="title">
+  <div class="top"><h2 id="title"></h2><button id="close" aria-label="Fechar">×</button></div>
+  <div id="body"></div>
+</dialog>
 
 <script>
-let INDEX = [];
-let chart = null;
-const fmt = v => (v == null || v === 0 ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2}));
+const PAGE = 60, STORE = 'https://beltramesupermercados.com.br/produtos/';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const money = v => v ? Number(v).toLocaleString('pt-BR', {style:'currency', currency:'BRL'}) : 'Sem preço';
+const day = t => t.slice(8, 10) + '/' + t.slice(5, 7);
+const norm = s => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+const pct = (now, before) => { const v = (now / before - 1) * 100; return (Math.abs(v) < 1 ? '<1' : Math.round(Math.abs(v))) + '%'; };
 
-fetch('index.json')
-  .then(r => r.json())
-  .then(d => {
-    INDEX = d.products || [];
-    document.getElementById('meta').textContent = d.generated_at + ' · ' + (d.count || 0) + ' produtos';
-    renderList('');
-    renderChanges();
-  })
-  .catch(() => document.getElementById('meta').textContent = 'Erro ao carregar index.json');
+// "FILE DE TILAPIA IQF 2,5L" -> "File de Tilapia IQF 2,5L"
+const SMALL = new Set('de da do das dos e em com sem para por a o ao no na'.split(' '));
+const KEEP = new Set('IQF PET PVC LED UHT USB TV UV FPS LN II III'.split(' '));
+const pretty = s => s.trim().split(/\s+/).map((w, i) => {
+  if (KEEP.has(w)) return w;
+  if (/\d/.test(w)) return w.toLowerCase().replace(/(\d)l\b/g, '$1L');
+  const l = w.toLowerCase();
+  if (l === 'kg' || (i && SMALL.has(l))) return l;
+  return l.replace(/(^|[\/(.-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+}).join(' ');
 
-function renderList(filter){
-  const ul = document.getElementById('products');
-  ul.innerHTML = '';
-  const q = (filter || '').toLowerCase();
-  const items = INDEX.filter(p => !q || p.name.toLowerCase().includes(q)).slice(0, 100);
-  for(const p of items){
-    const li = document.createElement('li');
-    li.innerHTML = `<span class="nm">${p.name}</span><span class="pr">${fmt(p.price)}</span>`;
-    li.onclick = () => show(p);
-    ul.appendChild(li);
+const TABS = [
+  ['promo', 'Promoções', p => p.full, (a, b) => a.price / a.full - b.price / b.full],
+  ['down', 'Baixaram', p => p.prev > p.price, (a, b) => a.price / a.prev - b.price / b.prev],
+  ['up', 'Subiram', p => p.prev < p.price, (a, b) => b.price / b.prev - a.price / a.prev],
+  ['fav', 'Favoritos', p => FAV.has(p.id), null],
+  ['all', 'Todos', p => !p.gone || $('gone').checked, null],
+];
+let FAV = new Set();
+try { FAV = new Set(JSON.parse(localStorage.getItem('favoritos') || '[]')); } catch {}
+let DATA = {products: []}, byId = new Map(), tab = 'promo', tabBeforeSearch = null, shown = PAGE, results = [];
+
+function badges(p) {
+  if (p.gone) return '<span class="badge gone">Fora do catálogo · visto em ' + day(p.gone) + '</span>';
+  let h = '';
+  if (p.full) h += '<span class="badge">Promoção −' + esc(pct(p.price, p.full)) + '</span>';
+  if (p.prev) h += p.prev > p.price
+    ? '<span class="badge down">▼ Baixou ' + esc(pct(p.price, p.prev)) + '</span>'
+    : '<span class="badge up">▲ Subiu ' + esc(pct(p.price, p.prev)) + '</span>';
+  if (p.low) h += '<span class="badge down">Menor preço registrado</span>';
+  return h;
+}
+function priceRow(p) {
+  const moved = p.prev && (!p.full || tab === 'down' || tab === 'up');
+  const old = p.gone ? 'último preço' : moved ? 'antes ' + money(p.prev) : p.full ? '<s>' + money(p.full) + '</s>' : '';
+  return '<div class="price"><b>' + money(p.price) + '</b><span class="old">' + old + '</span></div>';
+}
+const starBtn = p => '<button class="star" data-fav="' + esc(p.id) + '" aria-pressed="' + FAV.has(p.id) + '" aria-label="Favoritar ' + esc(p.label) + '">' + (FAV.has(p.id) ? '★' : '☆') + '</button>';
+const card = p => '<article class="item"><button class="open" data-id="' + esc(p.id) + '">' + esc(p.label) + '</button>' + starBtn(p)
+  + priceRow(p) + '<div class="badges">' + badges(p) + '</div></article>';
+
+// Palavras em qualquer ordem, sem acento; palavra inteira vale mais que pedaço.
+function score(p, words) {
+  let s = 0;
+  for (const w of words) {
+    if (p.key.includes(' ' + w + ' ')) s += p.key.startsWith(' ' + w + ' ') ? 4 : 3;
+    else if (p.key.includes(' ' + w)) s += 2;
+    else if (p.key.includes(w)) s += 1;
+    else return 0;
+  }
+  return s;
+}
+
+function render() {
+  const words = norm($('q').value).split(/\s+/).filter(Boolean);
+  const found = [];
+  for (const p of DATA.products) {
+    p.score = words.length ? score(p, words) : 1;
+    if (p.score) found.push(p);
+  }
+  $('tabs').innerHTML = TABS.map(([id, label, test]) => '<button data-tab="' + id + '" aria-pressed="' + (id === tab) + '">'
+    + label + ' <span>' + found.filter(test).length.toLocaleString('pt-BR') + '</span></button>').join('');
+  const [, , test, order] = TABS.find(t => t[0] === tab);
+  results = found.filter(test);
+  const sort = $('sort').value;
+  if (sort === 'asc') results.sort((a, b) => (a.price || Infinity) - (b.price || Infinity));
+  else if (sort === 'desc') results.sort((a, b) => (b.price || 0) - (a.price || 0));
+  else if (sort === '') results.sort((a, b) => b.score - a.score || (order ? order(a, b) : 0));
+  $('goneBox').hidden = tab !== 'all';
+  const n = results.length, since = DATA.previous ? ' desde a coleta de ' + day(DATA.previous) : '';
+  $('summary').textContent = n.toLocaleString('pt-BR') + (n === 1 ? ' produto' : ' produtos') + (tab === 'up' || tab === 'down' ? since : '');
+  draw();
+}
+function draw() {
+  $('list').innerHTML = results.slice(0, shown).map(card).join('') || '<p class="empty">'
+    + (tab === 'fav' && !FAV.size ? 'Toque na estrela de um produto para acompanhá-lo aqui.' : 'Nenhum produto encontrado nesta aba.') + '</p>';
+  $('more').hidden = results.length <= shown;
+}
+
+const paid = h => h.promo && h.pp ? h.pp : h.p;
+
+function chart(hs) {
+  const box = $('chart'), W = Math.max(280, box.clientWidth), H = 220, L = 66, R = 12, T = 12, B = 26;
+  const time = h => Date.parse(h.t), t0 = time(hs[0]), t1 = time(hs.at(-1));
+  const hasFull = hs.some(h => h.p !== paid(h)), all = hs.flatMap(h => [paid(h), h.p]);
+  let lo = Math.min(...all), hi = Math.max(...all);
+  const pad = (hi - lo) * .12 || hi * .1; lo = Math.max(0, lo - pad); hi += pad;
+  const x = h => t1 === t0 ? (L + W - R) / 2 : L + (time(h) - t0) / (t1 - t0) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const step = f => hs.map((h, i) => i ? 'H' + x(h) + 'V' + y(f(h)) : 'M' + x(h) + ' ' + y(f(h))).join('');
+  const grid = [0, 1, 2, 3].map(i => lo + (hi - lo) * i / 3).map(v => '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y(v) + '" y2="' + y(v)
+    + '" stroke="var(--line)"/><text x="' + (L - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + money(v) + '</text>').join('');
+  const ends = t1 === t0 ? [[hs[0], 'middle']] : [[hs[0], 'start'], [hs.at(-1), 'end']];
+  box.innerHTML = (hasFull ? '<div class="legend"><span><i></i>Preço pago</span><span><i class="full"></i>Preço cheio</span></div>' : '')
+    + '<div style="position:relative"><svg viewBox="0 0 ' + W + ' ' + H + '" height="' + H + '" role="img" aria-label="Preço ao longo do tempo; valores na tabela abaixo">' + grid
+    + ends.map(([h, a]) => '<text x="' + x(h) + '" y="' + (H - 6) + '" text-anchor="' + a + '">' + day(h.t) + '</text>').join('')
+    + (hasFull ? '<path d="' + step(h => h.p) + '" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="4 4"/>' : '')
+    + '<path d="' + step(paid) + '" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>'
+    + '<line id="cross" y1="' + T + '" y2="' + (H - B) + '" stroke="var(--muted)" hidden/>'
+    + '<circle id="dot" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/></svg><div id="tip" hidden></div></div>';
+  const svg = box.querySelector('svg'), tip = $('tip'), cross = $('cross'), dot = $('dot');
+  const place = h => { dot.setAttribute('cx', x(h)); dot.setAttribute('cy', y(paid(h))); };
+  const reset = () => { tip.hidden = true; cross.setAttribute('hidden', ''); place(hs.at(-1)); };
+  const move = e => {
+    const px = (e.clientX - svg.getBoundingClientRect().left) * W / svg.clientWidth;
+    const h = hs.reduce((a, b) => Math.abs(x(b) - px) < Math.abs(x(a) - px) ? b : a);
+    place(h); cross.setAttribute('x1', x(h)); cross.setAttribute('x2', x(h)); cross.removeAttribute('hidden');
+    tip.textContent = day(h.t) + ' · ' + money(paid(h)) + (h.p !== paid(h) ? ' (cheio ' + money(h.p) + ')' : '');
+    tip.hidden = false;
+    tip.style.left = Math.max(0, Math.min(svg.clientWidth - tip.offsetWidth, x(h) * svg.clientWidth / W - tip.offsetWidth / 2)) + 'px';
+  };
+  svg.onpointermove = svg.onpointerdown = move; svg.onpointerleave = reset; reset();
+}
+
+let openedHere = false, current = null;
+async function openFromHash() {
+  const p = byId.get((location.hash.match(/^#p=(.+)$/) || [])[1]);
+  current = p;
+  if (!p) { openedHere = false; if ($('detail').open) $('detail').close(); return; }
+  $('title').textContent = p.label;
+  $('body').innerHTML = priceRow(p) + '<div class="badges">' + badges(p) + '</div><p>Carregando histórico…</p>';
+  if (!$('detail').open) $('detail').showModal();
+  try {
+    const r = await fetch('products/' + encodeURIComponent(p.id) + '.json');
+    if (!r.ok) throw new Error(r.status);
+    const hs = (await r.json()).history.filter(paid);
+    if (current !== p) return;
+    const min = hs.reduce((a, b) => paid(b) < paid(a) ? b : a), max = hs.reduce((a, b) => paid(b) > paid(a) ? b : a);
+    const avg = hs.reduce((s, h) => s + paid(h), 0) / hs.length;
+    $('body').innerHTML = priceRow(p) + '<div class="badges">' + badges(p) + '</div>'
+      + '<dl class="stats"><div><dt>Mínimo</dt><dd>' + money(paid(min)) + '<small>em ' + day(min.t) + '</small></dd></div>'
+      + '<div><dt>Médio</dt><dd>' + money(avg) + '<small>' + hs.length + (hs.length === 1 ? ' coleta' : ' coletas') + '</small></dd></div>'
+      + '<div><dt>Máximo</dt><dd>' + money(paid(max)) + '<small>em ' + day(max.t) + '</small></dd></div></dl>'
+      + '<div id="chart"></div><details><summary>Ver todos os preços</summary><table><tr><th>Data</th><th>Preço pago</th><th>Preço cheio</th></tr>'
+      + [...hs].reverse().map(h => '<tr><td>' + day(h.t) + '/' + h.t.slice(0, 4) + '</td><td>' + money(paid(h)) + '</td><td>' + money(h.p) + '</td></tr>').join('')
+      + '</table></details><div class="actions"><button class="btn" id="copy">Copiar link</button><a class="btn" target="_blank" rel="noopener" href="'
+      + esc(STORE + encodeURIComponent(p.id) + '/' + encodeURIComponent(p.slug || '')) + '">Ver na loja</a></div>';
+    chart(hs);
+    $('copy').onclick = async () => {
+      try { await navigator.clipboard.writeText(location.href); $('copy').textContent = 'Link copiado'; }
+      catch { $('copy').textContent = 'Copie pela barra de endereço'; }
+    };
+  } catch {
+    if (current === p) $('body').lastElementChild.textContent = 'Não foi possível carregar o histórico. Tente de novo.';
   }
 }
-
-async function show(p){
-  const r = await fetch('products/' + p.id + '.json');
-  const prod = await r.json();
-  document.getElementById('detail').style.display = 'block';
-  document.getElementById('title').textContent = prod.name;
-  const hs = prod.history || [];
-  const labels = hs.map(h => h.t);
-  const price = hs.map(h => h.p);
-  const promo = hs.map(h => (h.pp && h.pp > 0 ? h.pp : null));
-  if(chart) chart.destroy();
-  chart = new Chart(document.getElementById('chart'), {
-    type: 'line',
-    data: { labels, datasets: [
-      { label: 'Preço', data: price, borderColor: '#003b74', tension: .25, pointRadius: 3 },
-      { label: 'Promocional', data: promo, borderColor: '#e11', tension: .25, pointRadius: 3 },
-    ]},
-    options: { plugins: { legend: { position: 'bottom' } }, scales: { y: { ticks: { callback: v => 'R$ ' + v } } } }
-  });
-  const first = hs[0], last = hs[hs.length - 1];
-  let stats = `${hs.length} coleta(s)`;
-  if(hs.length >= 2 && first && last && first.p && last.p != null){
-    const d = (last.p - first.p) / first.p * 100;
-    stats += ` · variação ${d >= 0 ? '+' : ''}${d.toFixed(1)}%`;
-  }
-  document.getElementById('stats').textContent = stats;
-  document.getElementById('detail').scrollIntoView({behavior:'smooth'});
+function closeDetail() {
+  if (openedHere) { openedHere = false; history.back(); }
+  else { history.replaceState(null, '', location.pathname + location.search); openFromHash(); }
 }
 
-function renderChanges(){
-  const rows = INDEX.filter(p => p.change != null).sort((a,b) => Math.abs(b.change) - Math.abs(a.change)).slice(0, 20);
-  document.getElementById('changes').innerHTML = rows.length
-    ? '<table><tr><th>Produto</th><th>Δ</th></tr>'
-      + rows.map(p => `<tr><td>${p.name}</td><td class="${p.change > 0 ? 'up' : 'down'}">${p.change >= 0 ? '+' : ''}${p.change.toFixed(1)}%</td></tr>`).join('')
-      + '</table>'
-    : '<p class="muted">Ainda não há histórico suficiente (são necessárias pelo menos 2 coletas).</p>';
-}
+$('tabs').onclick = e => {
+  const b = e.target.closest('[data-tab]'); if (!b) return;
+  tab = b.dataset.tab; tabBeforeSearch = $('q').value.trim() ? tab : null; shown = PAGE; render();
+  $('tabs').querySelector('[data-tab=' + tab + ']').focus();
+};
+$('list').onclick = e => {
+  const f = e.target.closest('[data-fav]'), o = e.target.closest('[data-id]');
+  if (f) {
+    const id = f.dataset.fav, y = scrollY;
+    FAV.has(id) ? FAV.delete(id) : FAV.add(id);
+    try { localStorage.setItem('favoritos', JSON.stringify([...FAV])); } catch {}
+    render(); scrollTo(0, y);
+    const again = $('list').querySelector('[data-fav="' + CSS.escape(id) + '"]'); if (again) again.focus({preventScroll:true});
+  } else if (o) { openedHere = true; location.hash = 'p=' + o.dataset.id; }
+};
+let timer;
+$('q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => {
+  // A busca procura em todos os produtos; ao limpar, volta para a aba anterior.
+  const has = $('q').value.trim();
+  if (has && tabBeforeSearch === null) { tabBeforeSearch = tab; tab = 'all'; }
+  else if (!has && tabBeforeSearch !== null) { tab = tabBeforeSearch; tabBeforeSearch = null; }
+  shown = PAGE; render();
+}, 120); };
+$('sort').onchange = $('gone').onchange = () => { shown = PAGE; render(); };
+$('more').onclick = () => { shown += PAGE; draw(); };
+$('close').onclick = closeDetail;
+$('detail').oncancel = e => { e.preventDefault(); closeDetail(); };
+$('detail').onclick = e => { if (e.target === $('detail')) closeDetail(); };
+addEventListener('hashchange', openFromHash);
 
-document.getElementById('q').addEventListener('input', e => renderList(e.target.value));
+fetch('index.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(d => {
+  DATA = d;
+  for (const p of d.products) { p.label = pretty(p.name); p.key = ' ' + norm(p.name).replace(/\s+/g, ' ') + ' '; byId.set(p.id, p); }
+  $('meta').textContent = 'Atualizado em ' + new Date(d.generated_at).toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'});
+  render(); openFromHash();
+}).catch(() => { $('meta').textContent = 'Não foi possível carregar os preços. Recarregue a página.'; });
 </script>
 </body>
 </html>

@@ -111,27 +111,62 @@ def save_history(history):
         json.dump(history, f, ensure_ascii=False, separators=(",", ":"))
 
 
+def day_counts(history):
+    """Quantidade de produtos coletados em cada dia."""
+    counts = {}
+    for entry in history.values():
+        for h in entry["history"]:
+            counts[h["t"]] = counts.get(h["t"], 0) + 1
+    return counts
+
+
+def full_days(counts):
+    """Dias com coleta completa (>= 80% do dia anterior), em ordem."""
+    days = sorted(counts)
+    return [d for i, d in enumerate(days) if i == 0 or counts[d] >= 0.8 * counts[days[i - 1]]]
+
+
+def effective_price(h):
+    """Preço que o cliente paga: o promocional, se houver promoção; senão, o cheio."""
+    if h.get("promo") and h.get("pp"):
+        return h["pp"]
+    return h.get("p")
+
+
+def index_entry(pid, entry, latest, previous):
+    """Resumo de um produto para o index.json (campos opcionais só quando se aplicam)."""
+    h = entry["history"]
+    last = h[-1]
+    price = effective_price(last)
+    item = {"id": pid, "name": entry["name"].strip(), "slug": entry["slug"], "price": price}
+    if last["t"] < latest:
+        item["gone"] = last["t"]        # fora do catálogo: data do último preço
+        return item
+    if price and last.get("p") and price < last["p"]:
+        item["full"] = last["p"]        # em promoção: preço cheio
+    if len(h) >= 2 and h[-2]["t"] == previous:
+        before = effective_price(h[-2])
+        if price and before and before != price:
+            item["prev"] = before       # mudou desde a coleta anterior
+    prices = [p for p in map(effective_price, h) if p]
+    if price and price == min(prices) < max(prices):
+        item["low"] = 1                 # menor preço registrado
+    return item
+
+
 def generate_dashboard(history):
-    index = []
-    for pid, entry in history.items():
-        h = entry["history"]
-        if not h:
-            continue
-        last = h[-1]
-        prev = h[-2] if len(h) >= 2 else None
-        change = None
-        if prev and prev.get("p") not in (None, 0) and last.get("p") is not None:
-            change = round((last["p"] - prev["p"]) / prev["p"] * 100, 2)
-        index.append({
-            "id": pid, "name": entry["name"], "slug": entry["slug"],
-            "price": last.get("p"), "change": change,
-        })
+    days = full_days(day_counts(history))
+    latest = days[-1] if days else ""
+    previous = days[-2] if len(days) >= 2 else None
+    index = [index_entry(pid, e, latest, previous) for pid, e in history.items() if e["history"]]
     index.sort(key=lambda x: x["name"].lower())
 
     os.makedirs(DASHBOARD_DIR, exist_ok=True)
     with open(INDEX_PATH, "w", encoding="utf-8") as f:
         json.dump({
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "latest": latest,
+            "previous": previous,
             "count": len(index),
             "products": index,
         }, f, ensure_ascii=False, separators=(",", ":"))
@@ -147,15 +182,8 @@ def generate_dashboard(history):
 
 
 def already_collected(history, stamp):
-    """True se o dia já tem uma coleta completa (>= 80% do dia anterior coletado)."""
-    counts = {}
-    for entry in history.values():
-        for h in entry["history"]:
-            counts[h["t"]] = counts.get(h["t"], 0) + 1
-    today = counts.get(stamp, 0)
-    previous = [t for t in counts if t < stamp]
-    baseline = counts[max(previous)] if previous else 0
-    return today > 0 and today >= 0.8 * baseline
+    """True se o dia já tem uma coleta completa."""
+    return stamp in full_days(day_counts(history))
 
 
 def trim_history(history, max_days):

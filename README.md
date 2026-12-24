@@ -29,7 +29,7 @@ python3 -m http.server -d dashboard 8000  # servidor local
 |---|---|
 | `collect.py` | Coletor (sitemap → API → `history.json` → arquivos do dashboard) |
 | `data/history.json` | Histórico (fonte de verdade, versionado) |
-| `dashboard/index.html` | Dashboard (busca, gráfico, ranking de variações) |
+| `dashboard/index.html` | Dashboard (promoções, quedas e altas, busca, favoritos e histórico por produto) |
 | `.github/workflows/deploy.yml` | Coleta diária + deploy no Pages |
 
 ## Notas
