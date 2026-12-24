@@ -1,0 +1,16 @@
+name = "beltrame-push"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+SITE_ORIGIN = "https://camobi-top.github.io"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "beltrame-push"
+database_id = "ca2ddbea-6d5f-430e-b34c-b0ced6e4995b"
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }

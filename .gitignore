@@ -3,3 +3,5 @@ __pycache__/
 collect.log
 dashboard/index.json
 dashboard/products/
+.wrangler/
+node_modules/

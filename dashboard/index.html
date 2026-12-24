@@ -4,6 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Preços do Beltrame — promoções e histórico</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#003b74">
 <style>
   :root { color-scheme: light dark;
     --brand:#003b74; --bg:#f4f6f9; --surface:#fff; --ink:#18202b; --muted:#5b6675; --line:#dde3eb;
@@ -46,6 +50,9 @@
   .badge.gone { background:none; border:1px solid var(--line); color:var(--muted); }
   .empty { grid-column:1/-1; text-align:center; padding:40px 16px; color:var(--muted); }
   .btn { padding:9px 16px; border:1px solid var(--line); border-radius:8px; background:var(--surface); color:var(--accent); font-weight:600; font-size:14px; text-decoration:none; display:inline-block; }
+  #alerts { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; background:var(--soft); border-radius:10px; padding:12px 14px; margin-bottom:12px; font-size:14px; }
+  #alerts span { flex:1 1 260px; }
+  .note { font-size:13px; color:var(--muted); margin:10px 0 0; }
   #more { display:block; margin:20px auto; } [hidden] { display:none !important; }
   dialog { width:min(680px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); overflow:auto; border:1px solid var(--line); border-radius:12px; padding:20px; background:var(--surface); color:var(--ink); }
   dialog::backdrop { background:rgb(0 0 0 / .5); }
@@ -88,6 +95,7 @@
       <option value="name">Nome (A–Z)</option>
     </select></label>
   </div>
+  <div id="alerts" hidden><span id="alertsText" role="status"></span><button class="btn" id="alertsBtn"></button></div>
   <div id="list"></div>
   <button class="btn" id="more" hidden>Carregar mais</button>
 </main>
@@ -178,6 +186,7 @@ function render() {
   else if (sort === '') results.sort((a, b) => b.score - a.score || (order ? order(a, b) : 0));
   $('goneBox').hidden = tab !== 'all';
   $('flatBox').hidden = tab !== 'promo';
+  drawAlerts();
   const n = results.length, since = DATA.previous ? ' desde a coleta de ' + day(DATA.previous) : '';
   $('summary').textContent = n.toLocaleString('pt-BR') + (n === 1 ? ' produto' : ' produtos') + (tab === 'up' || tab === 'down' ? since : tab === 'promo' && !$('flat').checked ? ' · desconto sobre o maior preço em 30 dias' : '');
   draw();
@@ -187,6 +196,78 @@ function draw() {
     + (tab === 'fav' && !FAV.size ? 'Toque na estrela de um produto para acompanhá-lo aqui.' : 'Nenhum produto encontrado nesta aba.') + '</p>';
   $('more').hidden = results.length <= shown;
 }
+
+function setFav(id, on) {
+  on ? FAV.add(id) : FAV.delete(id);
+  try { localStorage.setItem('favoritos', JSON.stringify([...FAV])); } catch {}
+  if (PUSH.on) syncPush().catch(() => {});
+}
+
+// Notificações: a inscrição do navegador vai para o servidor junto com os favoritos.
+const PUSH = {api: '', vapid: '', on: false, busy: false, error: ''};
+const pushSupported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+async function pushApi(method, body) {
+  const r = await fetch(PUSH.api + '/subscriptions', {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+}
+async function syncPush(sub) {
+  sub = sub || await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (sub) await pushApi('POST', {subscription: sub.toJSON(), ids: [...FAV].slice(-300), day: DATA.latest});
+}
+async function enablePush() {
+  if (PUSH.busy) return;
+  PUSH.busy = true; PUSH.error = ''; drawAlerts();
+  try {
+    if (await Notification.requestPermission() !== 'granted') throw new Error('denied');
+    const reg = await navigator.serviceWorker.ready;
+    const raw = atob(PUSH.vapid.replace(/-/g, '+').replace(/_/g, '/'));
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0))});
+    await syncPush(sub);
+    PUSH.on = true;
+  } catch (e) {
+    PUSH.error = e.message === 'denied' ? 'As notificações estão bloqueadas. Libere nas configurações do navegador para este site.'
+      : 'Não foi possível ativar os avisos. Tente de novo.';
+  }
+  PUSH.busy = false; drawAlerts();
+}
+async function disablePush() {
+  PUSH.on = false; PUSH.error = '';
+  const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+  if (sub) { const endpoint = sub.endpoint; await sub.unsubscribe(); pushApi('DELETE', {endpoint}).catch(() => {}); }
+  drawAlerts();
+}
+const pushHelp = () => isIOS ? 'No iPhone, os avisos só funcionam pelo ícone na Tela de Início: toque em Compartilhar, depois em "Adicionar à Tela de Início", e marque os favoritos por lá.'
+  : 'Este navegador não aceita notificações.';
+function drawAlerts() {
+  $('alerts').hidden = !PUSH.api || tab !== 'fav';
+  $('alertsText').textContent = !pushSupported ? pushHelp() : PUSH.error || (PUSH.on ? 'Avisos ativados: você será notificado quando um favorito baixar.'
+    : 'Receba uma notificação quando um favorito baixar de preço, no máximo uma por dia.');
+  $('alertsBtn').hidden = !pushSupported;
+  $('alertsBtn').disabled = PUSH.busy;
+  $('alertsBtn').textContent = PUSH.on ? 'Desativar' : 'Ativar avisos';
+  const b = $('watch'); if (!b || !current) return;
+  b.disabled = PUSH.busy;
+  b.textContent = PUSH.on && FAV.has(current.id) ? 'Parar de avisar' : 'Avisar quando baixar';
+  $('watchNote').textContent = PUSH.error || (PUSH.on && FAV.has(current.id) ? 'Você será notificado quando este produto baixar.' : '');
+}
+async function startPush() {
+  const c = await (await fetch('push.json')).json();
+  if (!c.api) return;
+  PUSH.api = c.api; PUSH.vapid = c.vapid;
+  drawAlerts();
+  if (current && !$('watch')) openFromHash();
+  if (pushSupported) {
+    const reg = await navigator.serviceWorker.register('sw.js');
+    navigator.serviceWorker.addEventListener('message', e => { location.hash = e.data.hash; });
+    const sub = await reg.pushManager.getSubscription();
+    PUSH.on = !!sub && Notification.permission === 'granted';
+    if (PUSH.on) syncPush(sub).catch(() => {});
+    drawAlerts();
+  }
+}
+$('alertsBtn').onclick = () => PUSH.on ? disablePush() : enablePush();
 
 const paid = h => h.promo && h.pp ? h.pp : h.p;
 
@@ -225,6 +306,7 @@ function chart(hs) {
 
 let openedHere = false, current = null;
 async function openFromHash() {
+  if (location.hash === '#favoritos') { tab = 'fav'; tabBeforeSearch = null; $('q').value = ''; shown = PAGE; render(); }
   const p = byId.get((location.hash.match(/^#p=(.+)$/) || [])[1]);
   current = p;
   if (!p) { openedHere = false; if ($('detail').open) $('detail').close(); return; }
@@ -244,9 +326,18 @@ async function openFromHash() {
       + '<div><dt>Máximo</dt><dd>' + money(paid(max)) + '<small>em ' + day(max.t) + '</small></dd></div></dl>'
       + '<div id="chart"></div><details><summary>Ver todos os preços</summary><table><tr><th>Data</th><th>Preço pago</th><th>Preço cheio</th></tr>'
       + [...hs].reverse().map(h => '<tr><td>' + day(h.t) + '/' + h.t.slice(0, 4) + '</td><td>' + money(paid(h)) + '</td><td>' + money(h.p) + '</td></tr>').join('')
-      + '</table></details><div class="actions"><button class="btn" id="copy">Copiar link</button><a class="btn" target="_blank" rel="noopener" href="'
-      + esc(STORE + encodeURIComponent(p.id) + '/' + encodeURIComponent(p.slug || '')) + '">Ver na loja</a></div>';
+      + '</table></details><div class="actions">' + (PUSH.api && pushSupported ? '<button class="btn" id="watch"></button>' : '') + '<button class="btn" id="copy">Copiar link</button><a class="btn" target="_blank" rel="noopener" href="'
+      + esc(STORE + encodeURIComponent(p.id) + '/' + encodeURIComponent(p.slug || '')) + '">Ver na loja</a></div><p class="note" id="watchNote" role="status">' + (PUSH.api && !pushSupported ? esc(pushHelp()) : '') + '</p>';
     chart(hs);
+    if ($('watch')) {
+      drawAlerts();
+      $('watch').onclick = async () => {
+        const stop = PUSH.on && FAV.has(p.id);
+        setFav(p.id, !stop);
+        if (!stop && !PUSH.on) await enablePush();
+        render();
+      };
+    }
     $('copy').onclick = async () => {
       try { await navigator.clipboard.writeText(location.href); $('copy').textContent = 'Link copiado'; }
       catch { $('copy').textContent = 'Copie pela barra de endereço'; }
@@ -269,8 +360,7 @@ $('list').onclick = e => {
   const f = e.target.closest('[data-fav]'), o = e.target.closest('[data-id]');
   if (f) {
     const id = f.dataset.fav, y = scrollY;
-    FAV.has(id) ? FAV.delete(id) : FAV.add(id);
-    try { localStorage.setItem('favoritos', JSON.stringify([...FAV])); } catch {}
+    setFav(id, !FAV.has(id));
     render(); scrollTo(0, y);
     const again = $('list').querySelector('[data-fav="' + CSS.escape(id) + '"]'); if (again) again.focus({preventScroll:true});
   } else if (o) { openedHere = true; location.hash = 'p=' + o.dataset.id; }
@@ -295,6 +385,7 @@ fetch('index.json').then(r => { if (!r.ok) throw new Error(r.status); return r.j
   for (const p of d.products) { p.label = pretty(p.name); p.key = ' ' + norm(p.name).replace(/\s+/g, ' ') + ' '; byId.set(p.id, p); }
   $('meta').textContent = 'Atualizado em ' + new Date(d.generated_at).toLocaleString('pt-BR', {dateStyle:'short', timeStyle:'short'});
   render(); openFromHash();
+  startPush().catch(() => {});
 }).catch(() => { $('meta').textContent = 'Não foi possível carregar os preços. Recarregue a página.'; });
 </script>
 </body>

@@ -54,3 +54,24 @@ jobs:
       - name: Deploy (2ª tentativa)
         if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
+
+  notify:
+    needs: deploy
+    if: vars.PUSH_API != ''   # só depois de rodar push/setup.sh
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pywebpush==2.5.0
+      - name: Avisar quem tem favoritos que baixaram
+        run: python notify.py
+        env:
+          PUSH_API: ${{ vars.PUSH_API }}
+          PUSH_TOKEN: ${{ secrets.PUSH_TOKEN }}
+          VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
