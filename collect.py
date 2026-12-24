@@ -13,6 +13,7 @@ Uso:
 
 import argparse
 import concurrent.futures as cf
+import datetime as dt
 import json
 import os
 import re
@@ -133,6 +134,21 @@ def effective_price(h):
     return h.get("p")
 
 
+PROMO_WINDOW_DAYS = 30   # janela para dizer se a promoção é uma queda real
+PROMO_MIN_SAMPLES = 7    # coletas anteriores necessárias para dizer que não é
+
+
+def promo_fields(h, price):
+    """Compara a promoção com o que o cliente pagou nos últimos dias, não com o preço cheio."""
+    start = (dt.date.fromisoformat(h[-1]["t"]) - dt.timedelta(days=PROMO_WINDOW_DAYS)).isoformat()
+    recent = [p for p in (effective_price(x) for x in h[:-1] if x["t"] >= start) if p]
+    if recent and max(recent) > price:
+        return {"top": max(recent)}     # queda real: maior preço pago no período
+    if len(recent) >= PROMO_MIN_SAMPLES:
+        return {"flat": 1}              # "promoção" que nunca custou mais no período
+    return {}                           # histórico curto demais para saber
+
+
 def index_entry(pid, entry, latest, previous):
     """Resumo de um produto para o index.json (campos opcionais só quando se aplicam)."""
     h = entry["history"]
@@ -144,6 +160,7 @@ def index_entry(pid, entry, latest, previous):
         return item
     if price and last.get("p") and price < last["p"]:
         item["full"] = last["p"]        # em promoção: preço cheio
+        item.update(promo_fields(h, price))
     if len(h) >= 2 and h[-2]["t"] == previous:
         before = effective_price(h[-2])
         if price and before and before != price:

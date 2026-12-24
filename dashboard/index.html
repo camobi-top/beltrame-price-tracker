@@ -79,6 +79,7 @@
   <div class="tabs" id="tabs" role="group" aria-label="Filtrar produtos"></div>
   <div class="bar">
     <span id="summary" aria-live="polite"></span>
+    <label id="flatBox" hidden><input type="checkbox" id="flat"> Incluir promoções sem queda de preço</label>
     <label id="goneBox" hidden><input type="checkbox" id="gone"> Incluir fora do catálogo</label>
     <label>Ordenar: <select id="sort">
       <option value="">Recomendado</option>
@@ -117,7 +118,7 @@ const pretty = s => s.trim().split(/\s+/).map((w, i) => {
 }).join(' ');
 
 const TABS = [
-  ['promo', 'Promoções', p => p.full, (a, b) => a.price / a.full - b.price / b.full],
+  ['promo', 'Promoções', p => p.full && (!p.flat || $('flat').checked), (a, b) => a.price / (a.top || a.price) - b.price / (b.top || b.price)],
   ['down', 'Baixaram', p => p.prev > p.price, (a, b) => a.price / a.prev - b.price / b.prev],
   ['up', 'Subiram', p => p.prev < p.price, (a, b) => b.price / b.prev - a.price / a.prev],
   ['fav', 'Favoritos', p => FAV.has(p.id), null],
@@ -130,7 +131,9 @@ let DATA = {products: []}, byId = new Map(), tab = 'promo', tabBeforeSearch = nu
 function badges(p) {
   if (p.gone) return '<span class="badge gone">Fora do catálogo · visto em ' + day(p.gone) + '</span>';
   let h = '';
-  if (p.full) h += '<span class="badge">Promoção −' + esc(pct(p.price, p.full)) + '</span>';
+  if (p.top) h += '<span class="badge">Oferta −' + esc(pct(p.price, p.top)) + '</span>';
+  else if (p.flat) h += '<span class="badge gone">Promoção sem queda em 30 dias</span>';
+  else if (p.full) h += '<span class="badge">Promoção −' + esc(pct(p.price, p.full)) + '</span>';
   if (p.prev) h += p.prev > p.price
     ? '<span class="badge down">▼ Baixou ' + esc(pct(p.price, p.prev)) + '</span>'
     : '<span class="badge up">▲ Subiu ' + esc(pct(p.price, p.prev)) + '</span>';
@@ -139,7 +142,7 @@ function badges(p) {
 }
 function priceRow(p) {
   const moved = p.prev && (!p.full || tab === 'down' || tab === 'up');
-  const old = p.gone ? 'último preço' : moved ? 'antes ' + money(p.prev) : p.full ? '<s>' + money(p.full) + '</s>' : '';
+  const old = p.gone ? 'último preço' : moved ? 'antes ' + money(p.prev) : p.top ? 'chegou a ' + money(p.top) : p.full ? '<s>' + money(p.full) + '</s>' : '';
   return '<div class="price"><b>' + money(p.price) + '</b><span class="old">' + old + '</span></div>';
 }
 const starBtn = p => '<button class="star" data-fav="' + esc(p.id) + '" aria-pressed="' + FAV.has(p.id) + '" aria-label="Favoritar ' + esc(p.label) + '">' + (FAV.has(p.id) ? '★' : '☆') + '</button>';
@@ -174,8 +177,9 @@ function render() {
   else if (sort === 'desc') results.sort((a, b) => (b.price || 0) - (a.price || 0));
   else if (sort === '') results.sort((a, b) => b.score - a.score || (order ? order(a, b) : 0));
   $('goneBox').hidden = tab !== 'all';
+  $('flatBox').hidden = tab !== 'promo';
   const n = results.length, since = DATA.previous ? ' desde a coleta de ' + day(DATA.previous) : '';
-  $('summary').textContent = n.toLocaleString('pt-BR') + (n === 1 ? ' produto' : ' produtos') + (tab === 'up' || tab === 'down' ? since : '');
+  $('summary').textContent = n.toLocaleString('pt-BR') + (n === 1 ? ' produto' : ' produtos') + (tab === 'up' || tab === 'down' ? since : tab === 'promo' && !$('flat').checked ? ' · desconto sobre o maior preço em 30 dias' : '');
   draw();
 }
 function draw() {
@@ -279,7 +283,7 @@ $('q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => {
   else if (!has && tabBeforeSearch !== null) { tab = tabBeforeSearch; tabBeforeSearch = null; }
   shown = PAGE; render();
 }, 120); };
-$('sort').onchange = $('gone').onchange = () => { shown = PAGE; render(); };
+$('sort').onchange = $('gone').onchange = $('flat').onchange = () => { shown = PAGE; render(); };
 $('more').onclick = () => { shown += PAGE; draw(); };
 $('close').onclick = closeDetail;
 $('detail').oncancel = e => { e.preventDefault(); closeDetail(); };
